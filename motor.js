@@ -10,7 +10,7 @@ function azarDe(texto) {
   };
 }
 
-function generar({ tipo, semilla, ancho, densidad }) {
+function generar({ tipo, semilla, ancho, densidad, cierres = 0, jefe = true }) {
   const w = ancho,
     h = Math.round(w * 0.65),
     n = w * h,
@@ -176,14 +176,19 @@ function generar({ tipo, semilla, ancho, densidad }) {
   const { padre, cola } = buscar(inicio);
   const fin =
     tipo === "hibrido" ? cola.findLast((p) => mapa[p] === 2) : cola.at(-1);
-  const ruta = [fin];
+  let ruta = [fin];
   while (ruta.at(-1) !== inicio) ruta.push(padre[ruta.at(-1)]);
   if (tipo === "hibrido" || fin % w > inicio % w) ruta.reverse();
   if (cola.length !== mapa.reduce((s, v) => s + !!v, 0))
     throw Error("Mapa desconectado");
   const entrada = ruta[0],
     salida = ruta.at(-1);
-  const ocupados = [entrada, salida];
+  if (!Number.isInteger(cierres) || cierres < 0 || cierres > 5)
+    throw RangeError("Elige entre 0 y 5 puertas");
+  const puertas = cierres ? colocarPuertas(mapa, w, ruta, cierres, jefe) : [];
+  if (cierres) ruta = resolver(mapa, w, entrada, salida, puertas);
+  const ocupados = [entrada, salida, ...puertas.flatMap((g) => [g.p, g.llave])];
+  const normales = [];
   const cofres = [],
     luces = [],
     camino = new Set(ruta);
@@ -201,6 +206,45 @@ function generar({ tipo, semilla, ancho, densidad }) {
     if (pasos.every((d) => mapa[p + d]) && cofres.every((q) => lejos(p, q, 9)))
       cofres.push(p);
   }
+  let tesoro = null;
+  if (cierres) {
+    // Una llave opcional para el cofre especial, independiente de la salida.
+    if (cofres.length) {
+      const llave = libres.find(
+        (p) =>
+          cofres.every((q) => lejos(p, q, 5)) &&
+          pasos.every((d) => mapa[p + d]),
+      );
+      if (llave !== undefined) {
+        tesoro = { p: cofres[0], llave };
+        ocupados.push(llave);
+      }
+    }
+    for (const p of cola) {
+      if (normales.length >= Math.round(w / 17)) break;
+      if (
+        mapa[p] !== 1 ||
+        !ocupados.every((q) => lejos(p, q, 4)) ||
+        !normales.every((q) => lejos(p, q, 8))
+      )
+        continue;
+      // Umbral abierto donde un pasillo estrecho se ensancha en una sala.
+      if (
+        pasos.some((d) => {
+          const lado = Math.abs(d) === 1 ? w : 1;
+          return (
+            mapa[p + d] &&
+            mapa[p - d] &&
+            !mapa[p + lado] &&
+            !mapa[p - lado] &&
+            mapa[p + d + lado] &&
+            mapa[p + d - lado]
+          );
+        })
+      )
+        normales.push(p);
+    }
+  }
   for (const p of cola) {
     if (
       mapa[p] &&
@@ -208,7 +252,7 @@ function generar({ tipo, semilla, ancho, densidad }) {
       mapa[p + 1] &&
       mapa[p - 1] &&
       azar() < 0.24 &&
-      [...ocupados, ...cofres, ...luces].every((q) =>
+      [...ocupados, ...normales, ...cofres, ...luces].every((q) =>
         lejos(p, q, 6),
       )
     )
@@ -224,7 +268,160 @@ function generar({ tipo, semilla, ancho, densidad }) {
     ruta,
     cofres,
     luces,
+    puertas,
+    normales,
+    tesoro,
     suelo: mapa.filter(Boolean).length,
   };
 }
+// Cada llave abre su puerta de forma permanente. La máscara permite volver
+// a una casilla con más llaves sin descartar el nuevo estado.
+function resolver(mapa, w, entrada, salida, puertas) {
+  const n = mapa.length,
+    pide = new Uint8Array(n),
+    recoge = new Uint8Array(n);
+  puertas.forEach(({ p, llave }, i) => {
+    pide[p] = 1 << i;
+    recoge[llave] = 1 << i;
+  });
+  const padre = new Int32Array(n * (1 << puertas.length)).fill(-1);
+  const cola = [entrada],
+    pasos = [-1, 1, -w, w];
+  padre[entrada] = entrada;
+  for (let i = 0; i < cola.length; i++) {
+    const actual = cola[i],
+      p = actual % n,
+      bolsa = Math.floor(actual / n);
+    if (p === salida) {
+      const camino = [];
+      for (let q = actual; ; q = padre[q]) {
+        camino.push(q % n);
+        if (q === entrada) return camino.reverse();
+      }
+    }
+    for (const d of pasos) {
+      const q = p + d;
+      if (!mapa[q] || (pide[q] && !(bolsa & pide[q]))) continue;
+      const estado = q + n * (bolsa | recoge[q]);
+      if (padre[estado] !== -1) continue;
+      padre[estado] = actual;
+      cola.push(estado);
+    }
+  }
+  throw Error("No se puede completar la ruta con las llaves disponibles");
+}
+
+function colocarPuertas(mapa, w, base, cantidad, jefe) {
+  const n = mapa.length,
+    pasos = [1, -1, w, -w],
+    fin = base.length - 1;
+  const distancia = new Int32Array(n).fill(-1),
+    cola = [base[0]];
+  distancia[base[0]] = 0;
+  for (const p of cola)
+    for (const d of pasos)
+      if (mapa[p + d] && distancia[p + d] < 0) {
+        distancia[p + d] = distancia[p] + 1;
+        cola.push(p + d);
+      }
+  // Toda ruta atraviesa cada distancia intermedia. Preferimos cuellos
+  // de botella y cerramos únicamente desvíos que llevan al otro lado.
+  const cortes = [],
+    niveles = Array.from({ length: fin + 1 }, () => []);
+  for (const p of cola) if (distancia[p] <= fin) niveles[distancia[p]].push(p);
+  const ancho = fin / (cantidad + 0.45);
+  for (let i = 0; i < cantidad; i++) {
+    const objetivo = Math.round(ancho * (i + 1)),
+      margen = Math.floor(ancho * 0.22);
+    let mejor = Infinity,
+      corte;
+    for (
+      let j = Math.max(2, objetivo - margen);
+      j <= Math.min(fin - 2, objetivo + margen);
+      j++
+    ) {
+      const p = base[j];
+      const coste =
+        niveles[j].length +
+        pasos.filter((d) => mapa[p + d]).length * 2 +
+        Math.abs(j - objetivo) * 0.65;
+      if (coste < mejor) {
+        mejor = coste;
+        corte = j;
+      }
+    }
+    cortes.push(corte);
+  }
+  for (const j of cortes) {
+    const fondo = [base[fin]],
+      visto = new Uint8Array(n);
+    visto[base[fin]] = 1;
+    for (const p of fondo)
+      for (const d of pasos) {
+        const q = p + d;
+        if (!mapa[q] || visto[q]) continue;
+        if (distancia[q] === j) {
+          if (q !== base[j]) mapa[q] = 0;
+          continue;
+        }
+        visto[q] = 1;
+        fondo.push(q);
+      }
+  }
+  // Eliminar fragmentos separados por los cierres sin tocar la ruta base.
+  const zona = new Int8Array(n).fill(-1);
+  const desde = [],
+    puertos = cortes.map((j) => base[j]);
+  // Abrir una puerta cada vez para clasificar por accesibilidad real.
+  for (let i = 0; i <= cantidad; i++) {
+    let siguiente = desde.length;
+    const inicio = i === 0 ? base[0] : puertos[i - 1];
+    zona[inicio] = i;
+    desde.push(inicio);
+    while (siguiente < desde.length) {
+      const p = desde[siguiente++];
+      for (const d of pasos) {
+        const q = p + d;
+        if (!mapa[q] || zona[q] !== -1 || puertos.includes(q)) continue;
+        zona[q] = i;
+        desde.push(q);
+      }
+    }
+  }
+  for (const p of cola) if (zona[p] < 0) mapa[p] = 0;
+  const desvio = new Int32Array(n).fill(-1),
+    pendientes = base.slice();
+  for (const p of base) desvio[p] = 0;
+  for (const p of pendientes)
+    for (const d of pasos) {
+      const q = p + d;
+      if (mapa[q] && desvio[q] < 0) {
+        desvio[q] = desvio[p] + 1;
+        pendientes.push(q);
+      }
+    }
+  const usados = [base[0], base[fin], ...puertos];
+  return puertos.map((p, i) => {
+    let llave,
+      mejor = -Infinity;
+    for (const q of desde) {
+      if (zona[q] !== i || usados.includes(q)) continue;
+      let sep = 10;
+      for (const a of usados)
+        sep = Math.min(
+          sep,
+          Math.abs((a % w) - (q % w)) +
+            Math.abs(Math.floor(a / w) - Math.floor(q / w)),
+        );
+      const puntos = Math.min(4, sep) * 100 + Math.min(25, desvio[q]) * 2 + sep;
+      if (puntos > mejor) {
+        mejor = puntos;
+        llave = q;
+      }
+    }
+    usados.push(llave);
+    return { p, llave, jefe: jefe && i === cantidad - 1 };
+  });
+}
+
 if (typeof module !== "undefined") module.exports = { generar };
