@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Atlas de Uralia · Generador de mapas</title>
+    <link rel="stylesheet" href="atlas.css" />
+    <script defer src="motor.js"></script>
+    <script defer src="atlas.js"></script>
+  </head>
+  <body>
+    <svg style="display: none" xmlns="http://www.w3.org/2000/svg">
+      <symbol id="brand" viewBox="0 0 40 40">
+        <path
+          d="M20 2 37 32 20 38 3 32Z M3 32 20 23 37 32M20 2V23M11 18 20 14 29 18M12 35 20 30 28 35"
+        />
+      </symbol>
+      <symbol id="torre" viewBox="0 0 24 24">
+        <path
+          d="M3 21h18M5 21l1-11-2-2V3h3v3h3V3h4v3h3V3h3v5l-2 2 1 11M6 10h12M10 21v-5a2 2 0 0 1 4 0v5"
+        />
+      </symbol>
+      <symbol id="roca" viewBox="0 0 24 24">
+        <path
+          d="m2 20 3-10 5-6 7 2 5 14h-6l-1-6-3-3-3 3-1 6zM5 10l5-1 2-4M17 6l-2 4"
+        />
+      </symbol>
+      <symbol id="mix" viewBox="0 0 24 24">
+        <path
+          d="M12 21H2l2-11-1-2V3h3v3h3V3h3v18l1-7 3-2 2 4v5h4L19 9l-7-4M4 10h8M7 15v2"
+        />
+      </symbol>
+      <symbol id="dados" viewBox="0 0 24 24">
+        <rect x="3" y="3" width="18" height="18" rx="4" />
+        <path stroke-width="3" d="M8 8h.1M16 8h.1M12 12h.1M8 16h.1M16 16h.1" />
+      </symbol>
+      <symbol id="bajar" viewBox="0 0 24 24">
+        <path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5" />
+      </symbol>
+      <symbol id="expandir" viewBox="0 0 24 24">
+        <path d="M4 10V4h6m4 0h6v6m0 4v6h-6m-4 0H4v-6" />
+      </symbol>
+      <symbol id="ajuste" viewBox="0 0 24 24">
+        <path d="M3 6h4m4 0h10M3 17h10m4 0h4" />
+        <circle cx="9" cy="6" r="2" />
+        <circle cx="15" cy="17" r="2" />
+      </symbol>
+    </svg>
+    <header>
+      <div class="wrap">
+        <svg class="logo"><use href="#brand" /></svg>
+        <h1>Atlas de Uralia</h1>
+        <span class="sub">Generador de mapas</span
+        ><button id="png">
+          <svg><use href="#bajar" /></svg>Exportar PNG
+        </button>
+      </div>
+    </header>
+    <main class="wrap">
+      <aside>
+        <h2>
+          <svg><use href="#ajuste" /></svg>Configuración
+        </h2>
+        <fieldset>
+          <legend>Terreno</legend>
+          <div class="tipos">
+            <button data-tipo="mazmorra" aria-pressed="true">
+              <svg><use href="#torre" /></svg>Mazmorra
+            </button>
+            <button data-tipo="cueva" aria-pressed="false">
+              <svg><use href="#roca" /></svg>Cueva
+            </button>
+            <button data-tipo="hibrido" aria-pressed="false">
+              <svg><use href="#mix" /></svg>Híbrido
+            </button>
+          </div>
+        </fieldset>
+        <label for="seed">Semilla</label>
+        <div class="semilla">
+          <input
+            id="seed"
+            value="847291"
+            maxlength="40"
+            autocomplete="off"
+            spellcheck="false"
+          /><button
+            id="random"
+            title="Generar con otra semilla"
+            aria-label="Generar con otra semilla"
+          >
+            <svg><use href="#dados" /></svg>
+          </button>
+        </div>
+        <label for="size">Tamaño del mapa</label>
+        <select id="size">
+          <option value="56">Pequeño · 56 × 36</option>
+          <option value="80" selected>Mediano · 80 × 52</option>
+          <option value="104">Grande · 104 × 68</option>
+        </select>
+        <label for="density" id="densLabel"
+          >Densidad <output id="valor">Media</output></label
+        >
+        <input id="density" type="range" min="1" max="5" value="3" />
+        <button id="go">Nuevo mapa</button>
+        <p class="hint">Genera otra semilla con los mismos ajustes.</p>
+        <div class="capas">
+          <h3>Capas del mapa</h3>
+          <label
+            >Ruta más corta<input id="route" type="checkbox" role="switch"
+          /></label>
+          <label
+            >Cofres<input id="loot" type="checkbox" role="switch" checked
+          /></label>
+          <label
+            >Cuadrícula<input id="grid" type="checkbox" role="switch"
+          /></label>
+        </div>
+      </aside>
+      <section id="panel" aria-label="Mapa generado">
+        <div class="bar">
+          <div>
+            <div class="kicker" id="bioma"></div>
+            <h2 id="nombre"></h2>
+          </div>
+          <div class="tools">
+            <button id="menos" aria-label="Alejar">−</button
+            ><button id="reset" title="Restablecer vista">100%</button
+            ><button id="mas" aria-label="Acercar">+</button
+            ><button
+              id="full"
+              aria-label="Ampliar mapa"
+              title="Ampliar o reducir el mapa"
+            >
+              <svg><use href="#expandir" /></svg>
+            </button>
+          </div>
+        </div>
+        <div id="visor">
+          <canvas id="canvas" aria-label="Plano del nivel"></canvas>
+        </div>
+        <div class="leyenda">
+          <span><i class="entrada"></i>Entrada</span
+          ><span><i class="salida"></i><span id="destino">Salida</span></span
+          ><span id="leyCofre"><i class="cofre"></i>Cofre</span
+          ><span id="leyRuta" hidden>┄ Ruta</span
+          ><span class="ok">✓ Conectado</span>
+        </div>
+        <div class="datos" aria-live="polite">
+          <div>Dimensiones<b id="dim"></b></div>
+          <div>Suelo transitable<b id="area"></b></div>
+          <div>Ruta mínima<b id="dist"></b></div>
+          <div>Cofres<b id="num"></b></div>
+        </div>
+      </section>
+    </main>
+    <footer class="wrap">
+      <span id="metodo"></span
+      ><span>Acerca el mapa y arrastra para explorarlo.</span>
+    </footer>
+  </body>
+</html>
