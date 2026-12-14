@@ -1,0 +1,486 @@
+GENERADOR PROCEDIMENTAL DE MAZMORRAS Y CUEVAS
+Documento de diseño para AETHERION — Las cenizas de Uralia
+14 de diciembre de 2026 · Borrador de ideas
+
+OBJETIVO
+
+Crear una herramienta web independiente para generar, visualizar, recorrer y
+exportar mapas. El objetivo es poder incorporar tanto mazmorras como cuevas a
+AETHERION conservando su combate por turnos. Una tercera opción permitiría
+combinar ambas en el mismo piso, por ejemplo, en una mina abandonada.
+
+La herramienta serviría también para enseñar en el portfolio cómo funcionan
+los grafos, las restricciones, la búsqueda de caminos y el azar reproducible.
+Los ejemplos, cifras y nombres de zonas son propuestas pendientes de probar.
+
+ÍNDICE
+
+  1. Referencia de diseño y fuentes
+  2. Mundo, biomas y rutas
+  3. Grafo de un piso y catálogo de salas
+  4. Construcción del terreno
+  5. Validación y equilibrio
+  6. Enemigos y recompensas
+  7. Exploración e integración con AETHERION
+  8. Herramienta visual y parámetros
+  9. Semillas, exportación y tecnología
+ 10. Desarrollo por fases y decisiones abiertas
+
+
+1. REFERENCIA DE DISEÑO Y FUENTES
+=================================
+
+En 2017, Sébastien Bénard, diseñador principal de Dead Cells, describió el
+método híbrido del equipo de Motion Twin. Estas son las seis ideas principales
+de aquel artículo. El texto explica el diseño de esa etapa del desarrollo.
+
+  1. Diseñar a mano la estructura general del mundo, sus conexiones y los
+     puntos importantes para desbloquear rutas en futuras partidas.
+  2. Preparar piezas de nivel para cada bioma. Cada pieza tiene una función,
+     unas entradas y salidas y un conjunto de variaciones posibles.
+  3. Definir un grafo por bioma que marque el recorrido, las bifurcaciones,
+     la distancia a la salida y las salas especiales.
+  4. Elegir piezas al azar entre las compatibles con cada nodo. Si las
+     conexiones o la función no encajan, probar otra pieza.
+  5. Distribuir enemigos según la extensión de las zonas de combate. Tener
+     en cuenta su peligrosidad, el espacio y qué enemigos pueden coincidir.
+  6. Colocar los recursos y el botín. El autor no publica la fórmula completa.
+
+Lo que nos interesa conservar es la identidad de cada región. El jugador
+puede aprender qué esperar de una zona aunque cambie su distribución.
+
+Fuente primaria, publicada el 29 de marzo de 2017
+Sébastien Bénard, "Building the Level Design of a procedurally generated
+Metroidvania: a hybrid approach".
+https://www.gamedeveloper.com/design/building-the-level-design-of-a-procedurally-generated-metroidvania-a-hybrid-approach-
+Versión de Motion Twin en ModDB
+https://www.moddb.com/games/dead-cells/news/the-level-design-of-a-procedurally-generated-metroidvania
+
+A partir de aquí se recogen propuestas propias para el generador y AETHERION.
+Los algoritmos, costes y límites siguientes son opciones para nuestro juego.
+
+
+2. MUNDO, BIOMAS Y RUTAS
+=========================
+
+Mantener dos escalas. El mapa del mundo indica a qué región se puede viajar.
+El mapa de cada piso determina cómo llegar desde la entrada hasta la salida.
+
+Ejemplo de rutas del mundo
+
+                         Campamento
+                       /            \
+              Cuevas Goblin      Cripta Olvidada
+                    |                    |
+             Minas Abandonadas     Mazmorra Real
+                       \            /
+                      Fortaleza Oscura
+                       /            \
+               Cuevas de Hielo    Catacumbas
+                       \            /
+                     Guarida del Dragón
+
+Catálogo alternativo de biomas para aprovechar enemigos de AETHERION
+
+  Bioma                   Terreno     Enemigos característicos
+  ----------------------  ----------  --------------------------------
+  Cuevas Goblin           Cueva       Goblins, arqueros y chamanes
+  Cripta de los Caídos    Mazmorra    Esqueletos y nigromantes
+  Minas de Uralia         Híbrido     Goblins y ogros
+  Fortaleza Negra         Mazmorra    Caballeros oscuros
+  Ruinas Rúnicas          Híbrido     Gólems rúnicos
+  Catacumbas Malditas     Mazmorra    Nigromantes y verdugos espectrales
+  Cavernas de Escarcha    Cueva       Dragones de escarcha
+  Abismo de Obsidiana     Cueva       Dragones de obsidiana
+  Santuario Dracónico     Mazmorra    Draconianos
+  Guarida de Azrath       Híbrido     Azrath
+
+Cada bioma tendrá sus propias plantillas, obstáculos, iluminación, enemigos y
+reglas de recorrido. Una fortaleza puede ser más lineal y una mina ofrecer
+desvíos, túneles secretos y atajos. Los nombres definitivos quedan abiertos.
+
+
+3. GRAFO DE UN PISO Y CATÁLOGO DE SALAS
+=======================================
+
+Primero se decide qué lugares hay y cómo se conectan. Después se dibuja el
+terreno que permite recorrerlos. Cada nodo representa una sala o zona y cada
+arista representa un paso, puerta, túnel o atajo.
+
+Ejemplo de piso con llave obligatoria y tesoro opcional
+
+                         Entrada
+                            |
+                         Combate ----- Tesoro
+                            |
+                         Combate ----- Mercader
+                            |
+                       Bifurcación
+                      /           \
+                  Trampa         Combate
+                    |               |
+                  Llave          Santuario
+                                    |
+                              Puerta cerrada
+                                    |
+                                   Jefe
+                                    |
+                                  Salida
+
+El jugador recoge la llave y vuelve a la bifurcación. La zona del tesoro se
+puede omitir. Si se añade un atajo, habrá que comprobar que no permita saltar
+la puerta antes de tiempo. Un atajo de vuelta puede abrirse desde el otro lado.
+
+Funciones posibles de las salas
+
+  Entrada       Aparición segura del grupo.
+  Combate       Encuentro ordinario.
+  Élite         Encuentro de riesgo alto y recompensa especial.
+  Tesoro        Cofre, oro, equipo u otro recurso.
+  Mercader      Compra y venta de objetos.
+  Santuario     Recuperación de recursos.
+  Trampa        Obstáculo o peligro ambiental.
+  Acertijo      Desafío de lógica que permite avanzar o conseguir un premio.
+  Secreta       Recompensa opcional detrás de un muro o túnel oculto.
+  Llave         Objeto necesario para abrir una puerta concreta.
+  Jefe          Enfrentamiento principal en una zona amplia.
+  Salida        Escaleras, siguiente piso o transición a otro bioma.
+
+Datos de una plantilla
+  Identificador, bioma, función, dimensiones, entradas y salidas con posición
+  y orientación, variantes, espacio transitable y puntos válidos para colocar
+  objetos, obstáculos y encuentros.
+
+Orden de generación propuesto
+
+  1. Leer configuración, bioma y semilla.
+  2. Fijar entrada, salidas, longitud mínima del recorrido y salas especiales.
+  3. Añadir combates, desvíos, llaves, puertas, rutas alternativas y atajos.
+  4. Buscar piezas compatibles con cada nodo y construir la geometría.
+  5. Validar conectividad y progresión sobre las casillas reales.
+  6. Colocar obstáculos, enemigos, recompensas, decoración e iluminación.
+  7. Volver a validar el mapa terminado, registrar métricas y exportarlo.
+
+Se puede tratar la selección de salas como un problema de satisfacción de
+restricciones (CSP). Si una pieza necesita tres conexiones, se descartan las
+que no admiten esos pasos. Si ninguna encaja, se retrocede y se cambia alguna
+decisión anterior. Limitar los reintentos y explicar los fallos al usuario.
+
+
+4. CONSTRUCCIÓN DEL TERRENO
+============================
+
+Convención de los bocetos
+  # pared o roca    . suelo    + puerta    E entrada    S salida    T tesoro
+
+  Mazmorra                         Cueva
+  #####################            #####################
+  #E....#######......T#            ###E...########...T##
+  #.....+.....+.......#            ##.......####......##
+  #.....###.###.......#            ###...............###
+  #########+###########            ####...##...###..####
+  #######.....#########            #########..##########
+  #######....S#########            #######....S..#######
+  #####################            #####################
+
+A. Mazmorras construidas
+
+  Usar BSP (Binary Space Partitioning) para dividir el espacio de forma
+  recursiva. Alternar cortes horizontales y verticales cuando quepan las
+  zonas previstas. Reservar espacio dentro de las regiones para las salas,
+  ajustar los accesos y tender pasillos según el grafo.
+
+  Probar salas rectangulares, zonas simétricas, pasillos de anchura regular,
+  giros de 90 grados, puertas, columnas, estatuas, antorchas y muros falsos.
+  Reservar salas más amplias para jefes y plantillas especiales.
+
+B. Cuevas naturales
+
+  1. Crear una cuadrícula con roca y suelo aleatorios.
+  2. Reservar puntos para las zonas obligatorias y sus conexiones.
+  3. Aplicar varias iteraciones de autómatas celulares. Cada celda cambia
+     según la cantidad de roca que haya en su vecindad.
+  4. Suavizar paredes y detectar regiones de suelo con Flood Fill.
+  5. Eliminar regiones pequeñas prescindibles y conservar las obligatorias.
+  6. Excavar túneles sinuosos de anchura variable entre las zonas conectadas
+     en el grafo. Evitar que se comuniquen por accidente zonas bloqueadas.
+  7. Añadir estalactitas, estalagmitas, lagos, lava, grietas, derrumbes,
+     hongos luminosos, cristales, oscuridad y túneles ocultos.
+  8. Validar el recorrido con todos los obstáculos ya colocados.
+
+  El ruido Perlin o Simplex puede modular la densidad de roca, la humedad o
+  la distribución de elementos ambientales. Probar también el caminante
+  aleatorio para excavar túneles y ensanchar cavernas.
+
+C. Mapas híbridos
+
+  Dividir el piso en zonas con reglas distintas. Por ejemplo, una fortaleza
+  excavada en una montaña empieza con salas regulares y termina en una cueva.
+  Conectar ambos terrenos por una galería, una brecha o un derrumbe parcial.
+  Usar un único grafo para que el cambio de terreno respete la progresión.
+
+D. Otros generadores y algoritmos que merece la pena comparar
+
+  - Caminante aleatorio (Drunkard's Walk). Uno o varios agentes excavan al
+    desplazarse. Ajustar cambios de dirección, superficie excavada, anchura
+    y probabilidad de crear habitaciones.
+  - Laberintos por DFS y retroceso recursivo. Avanzar hacia celdas sin visitar
+    y volver cuando se llegue a un callejón. Útil en criptas y catacumbas.
+  - Wave Function Collapse. Ensamblar piezas modulares con reglas de vecindad
+    para puertas, esquinas, escaleras, pasillos y salas especiales. Dejarlo
+    para una fase avanzada por la dificultad de resolver contradicciones.
+  - Triangulación de Delaunay. Obtener conexiones candidatas entre centros de
+    salas cuando sus posiciones se conozcan antes de decidir los pasillos.
+  - Kruskal. Elegir un árbol de expansión mínima para conectar una zona libre
+    y después añadir enlaces para crear circuitos. Respetar los pasos fijados
+    por el grafo y evitar atajos que invaliden una puerta obligatoria.
+  - A*. Encontrar rutas hacia un destino y trazar túneles con costes para
+    atravesar la roca. Prohibir el paso por zonas que se deban preservar.
+  - BFS. Medir distancias en pasos cuando todos cuestan lo mismo.
+  - Dijkstra. Medir rutas cuando el coste cambia según el terreno o el riesgo.
+  - Flood Fill. Identificar zonas aisladas o calcular la superficie accesible.
+
+
+5. VALIDACIÓN Y EQUILIBRIO
+===========================
+
+Reglas obligatorias propuestas
+
+  R01  Existe una entrada.
+  R02  Existe al menos una salida.
+  R03  Es posible llegar a una salida siguiendo las reglas del piso.
+  R04  Se puede acceder a todas las habitaciones obligatorias.
+  R05  Ninguna llave queda detrás de su propia puerta.
+  R06  Los enemigos se colocan en casillas válidas, fuera de las paredes.
+  R07  Dos elementos incompatibles no pueden ocupar la misma casilla.
+  R08  La zona de entrada es segura.
+  R09  Si hay jefe, se puede llegar a su sala.
+  R10  Completar el nivel no exige descubrir un secreto.
+  R11  Los obstáculos conservan al menos una ruta válida.
+  R12  La misma semilla, configuración y versión reproducen el mismo mapa.
+
+Validar primero el grafo y después el terreno. Una ruta dibujada en el grafo
+puede quedar cortada por una roca, o dos túneles pueden tocarse por accidente.
+
+Para comprobar puertas y llaves, buscar estados que incluyan posición y llaves
+disponibles. Si las llaves se consumen, registrar también qué puertas se han
+abierto y qué llaves se han recogido. Volver a una sala con una llave nueva
+puede permitir un recorrido que antes era imposible. Comprobar además que un
+objetivo obligatorio, por ejemplo el jefe, no se pueda saltar por un atajo.
+
+Si falla una comprobación, intentar una reparación local. Si no basta, volver
+a generar con reintentos reproducibles y acotados. Conservar la semilla y el
+motivo del fallo para depurarlo, sin entregar como válido un piso imposible.
+
+Valores iniciales para experimentar
+
+  - Entre 8 y 20 habitaciones por nivel.
+  - De 2 a 5 caminos secundarios.
+  - Del 15 % al 30 % de habitaciones opcionales.
+  - Hasta tres encuentros obligatorios seguidos sin descanso.
+  - Al menos una zona de recuperación antes de un jefe.
+  - Entre una y tres salas secretas.
+  - Como máximo un mercader por nivel.
+  - Una recompensa significativa al final de cada ramificación larga.
+
+Ajustar estas preferencias al tamaño del piso. Cuando entren en conflicto,
+priorizar las reglas obligatorias y mostrar qué parámetros hay que cambiar.
+
+
+6. ENEMIGOS Y RECOMPENSAS
+==========================
+
+Asignar un presupuesto de dificultad a cada encuentro según el piso, el bioma,
+el espacio y la dificultad elegida. En AETHERION interesa medir también la
+presión que cada encuentro ejerce sobre los recursos del grupo.
+
+Costes hipotéticos para iniciar las pruebas
+
+  Goblin                  1        Caballero oscuro        6
+  Goblin arquero          2        Nigromante              7
+  Esqueleto               2        Gólem rúnico            8
+  Chamán                  3        Verdugo espectral      10
+  Ogro                    5
+
+Con 6 puntos se podrían elegir, si las demás reglas lo permiten, un ogro y un
+goblin, tres esqueletos, un chamán con un goblin arquero y un goblin, un
+caballero oscuro o dos goblins con dos esqueletos.
+
+Restricciones adicionales
+
+  - Máximo un chamán por encuentro inicial y un nigromante por sala.
+  - Limitar la cantidad de enemigos simultáneos según el motor de combate.
+  - Filtrar por bioma, espacio mínimo, posición y compatibilidad.
+  - Aumentar el coste de grupos cuyas habilidades se potencien o excluir
+    combinaciones demasiado fuertes.
+  - Elegir entre grupos válidos con probabilidades ponderadas. Probar cuánto
+    daño y cuántos consumibles exige cada grupo antes de cerrar los costes.
+
+Repartir oro, cofres, pociones, pergaminos y equipo según riesgo y distancia.
+Mantener separadas las recompensas opcionales y las llaves imprescindibles.
+Reutilizar las tablas de botín del juego cuando sea posible. Evitar entregar
+dos veces una recompensa al volver a visitar la sala.
+
+
+7. EXPLORACIÓN E INTEGRACIÓN CON AETHERION
+===========================================
+
+Propuesta visual inicial: vista cenital 2D con cuadrícula y estética pixel art.
+Mover con WASD a un personaje que represente al grupo de tres héroes. Probar
+niebla de guerra, memoria de zonas descubiertas e iluminación dinámica con
+antorchas, hongos, cristales o lava.
+
+Flujo de una expedición
+
+  Campamento -> Generar piso -> Explorar
+                                  |
+                                  +-- Cofre -> Recoger botín -> Explorar
+                                  +-- Mercader -> Comprar o vender -> Explorar
+                                  +-- Santuario -> Recuperarse -> Explorar
+                                  +-- Enemigo -> Combate por turnos
+                                  |                |
+                                  |             Victoria -> Explorar
+                                  |
+                                  +-- Salida -> Siguiente piso o región
+
+Al iniciar un combate, conservar la posición y el identificador del encuentro.
+Al vencer, marcarlo como resuelto, retirar al enemigo, entregar la recompensa
+y volver a la posición guardada. Mantener vida, puntos de concentración,
+inventario, equipo y oro. También deben persistir los cofres abiertos, las
+puertas desbloqueadas y el terreno descubierto durante la expedición.
+
+Separar el mapa inicial de los cambios de la partida. Una semilla permite
+recrear el terreno original. Para reanudar una expedición hay que guardar
+además las acciones que ya modificaron ese terreno y el estado del grupo.
+
+
+8. HERRAMIENTA VISUAL Y PARÁMETROS
+===================================
+
+Interfaz de estilo medieval oscuro con un mapa central amplio, configuración
+lateral, controles superiores y una barra inferior de estadísticas.
+
+  +------------------------------------------------------------------+
+  | Generador                    Generar    Reiniciar    Exportar     |
+  +-------------------+----------------------------------------------+
+  | Terreno y bioma   |                                              |
+  | Algoritmo         |        Mapa, grafo o vista de exploración      |
+  | Semilla y tamaño  |                                              |
+  | Salas y caminos   |        Pausa · Paso · Velocidad · Zoom        |
+  | Peligros y botín  |                                              |
+  +-------------------+----------------------------------------------+
+  | Salas · Enemigos · Cofres · Distancia a la salida · Tiempo        |
+  +------------------------------------------------------------------+
+
+Controles propuestos
+
+  - Mazmorra, cueva o híbrido. Bioma y algoritmo.
+  - Semilla numérica, botón de semilla aleatoria y opción de copiarla.
+  - Anchura y altura del mapa. Probar primero 80 x 60 con unas 12 salas.
+  - Número y dimensiones mínimas y máximas de habitaciones.
+  - Bifurcaciones, porcentaje de conexiones adicionales y salas secretas.
+  - Dificultad, densidad de enemigos, cofres, tesoros y trampas.
+  - Cantidad de puertas bloqueadas. Activar jefe final y niebla de guerra.
+  - Parámetros del algoritmo activo, como densidad inicial de roca, pasos
+    de suavizado, número de caminantes o anchura de túnel.
+
+Cinco vistas del mismo mapa
+
+  1. Grafo. Nodos, conexiones, salas especiales y progresión.
+  2. Cuadrícula técnica. Coordenadas, suelo, paredes y colores por función.
+  3. Pixel art. Texturas, decoración, puertas y fuentes de luz.
+  4. Validación. Rutas, zonas aisladas, bloqueos y mensajes de error.
+  5. Exploración. Personaje controlable, colisiones y niebla de guerra.
+
+Visualización paso a paso
+
+  Reproducir, pausar, avanzar un paso, reiniciar y regular la velocidad.
+  Permitir acercar y alejar el mapa. En BSP, mostrar el terreno inicial, los
+  cortes, las habitaciones, los pasillos, las reparaciones, los enemigos,
+  los objetos y la ruta hasta la salida.
+
+  Comparar en el mismo mapa BFS, Dijkstra y A*. Mostrar el orden de visita,
+  las celdas exploradas, la longitud de ruta, el coste y el tiempo empleado.
+  Distinguir entre la ruta con menos pasos y la de menor coste acumulado.
+
+
+9. SEMILLAS, EXPORTACIÓN Y TECNOLOGÍA
+======================================
+
+Usar un generador pseudoaleatorio (PRNG) inicializado con una semilla.
+Registrar semilla, versión, bioma, algoritmo y parámetros al compartir un mapa.
+Separar las secuencias de terreno, decoración, enemigos y botín para que un
+cambio decorativo no altere toda la distribución de encuentros.
+
+Formatos de salida
+
+  PNG   Imagen del mapa para mostrar o imprimir.
+  JSON  Datos completos para importar en el generador o en AETHERION.
+  CSV   Matriz de casillas para otras herramientas.
+  TXT   Representación con caracteres y leyenda.
+  TMX   Intercambio con el editor de mapas Tiled.
+
+Priorizar JSON. Incluir dimensiones, semilla, versión, configuración, terreno,
+salas, conexiones, entrada, salidas, zonas especiales, puertas, llaves,
+encuentros y recompensas. Comprobar que exportar e importar conserve el mapa.
+
+Tecnologías propuestas
+
+  Java 21 y Maven         Motor de generación y gestión de dependencias.
+  Spring Boot             API REST para generar, validar e importar mapas.
+  Angular y TypeScript    Interfaz y controles.
+  HTML Canvas             Cuadrícula, dibujo, animación y exploración.
+  JUnit                   Pruebas de reglas, semillas y conectividad.
+  GitHub, Docker, Render  Versiones, empaquetado y despliegue.
+
+Mantener el motor Java independiente de la interfaz y del servidor para
+reutilizarlo en AETHERION. Al principio bastan semillas y archivos JSON.
+Más adelante, valorar Supabase para favoritos, mapas compartidos y guardado
+persistente de expediciones.
+
+
+10. DESARROLLO POR FASES Y DECISIONES ABIERTAS
+===============================================
+
+   1. Cuadrícula, interfaz, parámetros y modelo común de mapa.
+   2. Grafo, semillas, habitaciones BSP y pasillos.
+   3. Validación, reparación y visualización del camino principal.
+   4. Enemigos, cofres, puertas, llaves y recompensas.
+   5. Cuevas, laberintos y mapas híbridos.
+   6. Reproducción paso a paso de la generación.
+   7. Comparación de algoritmos de búsqueda.
+   8. Recursos pixel art, decoración e iluminación.
+   9. Exploración, niebla de guerra y conexión con los combates.
+  10. Exportación, importación, pruebas finales y despliegue.
+
+Primera prueba de concepto recomendada
+
+  Partir de un mismo grafo pequeño con entrada, combate, llave, desvío de
+  tesoro, puerta y salida. Dibujarlo una vez como mazmorra y otra como cueva.
+  Verificar que en ambos mapas se necesita la llave, el tesoro es opcional y
+  siempre se puede salir. Repetir con varias semillas, guardar las que fallen
+  y convertir cada fallo en una prueba de regresión.
+
+Decisiones pendientes
+
+  - Confirmar perspectiva cenital y movimiento libre o casilla a casilla.
+  - Elegir qué ocurre al perder un combate y cuándo se puede guardar.
+  - Decidir si la exploración sustituye rondas o forma un modo independiente.
+  - Concretar qué recursos se recuperan entre pisos y cómo escalan los costes.
+  - Elegir si las llaves son reutilizables o se consumen.
+  - Definir si los desbloqueos de rutas persisten entre partidas.
+  - Elegir nombre y estilo visual definitivos.
+
+Nombres candidatos
+
+  Dungeon Forge, Dungeon Architect, Labyrinthia, Deepforge,
+  Aetherion: Dungeon Builder, Dungeon Lab y Procedural Realms.
+
+Dungeon Forge fue la primera propuesta. Deepforge y Procedural Realms dejan
+más abierto el tipo de terreno. Dungeon Lab destaca el uso didáctico.
+
+Papel en el portfolio
+
+  RealBlack muestra una aplicación de gestión web. AETHERION permite explicar
+  combatientes, turnos e IA basada en reglas. El generador añade una forma
+  visual de demostrar grafos, algoritmos de búsqueda y generación procedural.
