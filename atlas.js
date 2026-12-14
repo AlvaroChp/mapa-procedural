@@ -22,10 +22,20 @@ let tipo = "mazmorra",
   dx = 0,
   dy = 0,
   arrastre;
+function tono(g, i) {
+  return g.jefe
+    ? "#ffcd55"
+    : ["#77caff", "#b99bff", "#95ec9b", "#ff9761", "#f5edad"][i];
+}
 function actualizar() {
   const ancho = Number($("size").value),
     densidad = Number($("density").value);
   const semilla = $("seed").value.trim() || "0";
+  const cierres = $("gates").checked ? Number($("count").value) : 0;
+  $("opciones").hidden = !$("gates").checked;
+  $("cuantas").textContent = cierres;
+  $("boss").disabled = $("keys").disabled = !cierres;
+  $("orden").hidden = !cierres;
   $("valor").textContent = ["Muy baja", "Baja", "Media", "Alta", "Muy alta"][
     densidad - 1
   ];
@@ -34,7 +44,22 @@ function actualizar() {
     semilla,
     ancho,
     densidad,
+    cierres,
+    jefe: $("boss").checked,
   });
+  $("destino").textContent = nivel.puertas.at(-1)?.jefe
+    ? "Salida · Jefe"
+    : "Salida";
+  $("pares").replaceChildren();
+  nivel.puertas.forEach((g, i) => {
+    const item = document.createElement("span");
+    item.style.color = tono(g, i);
+    item.textContent = i + 1 + " · " + (g.jefe ? "Jefe" : "Puerta");
+    $("pares").append(item);
+  });
+  $("infoRuta").textContent =
+    "Cada llave abre el candado de su número. La ruta mínima recoge las llaves obligatorias." +
+    (nivel.tesoro ? " La llave T abre el cofre especial opcional." : "");
   const { w, h, ruta, cofres, suelo } = nivel;
   $("bioma").textContent = tipos[tipo][0];
   $("nombre").textContent = tipos[tipo][1];
@@ -204,6 +229,70 @@ function dibujar() {
       rect(x - 12, y - 1, 24, 3, "#402222");
       rect(x - 3, y - 2, 6, 6, "#ffea8c");
     }
+  // Los umbrales de madera no interrumpen el paso.
+  for (const p of nivel.normales) {
+    const [x, y] = pos(p);
+    ctx.save();
+    ctx.translate(x, y);
+    if (!mapa[p + 1]) ctx.rotate(Math.PI / 2);
+    for (const lado of [-1, 1]) {
+      rect(-6, lado * 10 - 4, 12, 8, "#25160f");
+      rect(-4, lado * 10 - 2, 8, 4, "#e39e60");
+    }
+    ctx.restore();
+  }
+  function marca(p, color, letra, llave) {
+    const [x, y] = pos(p);
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = "#10171c";
+    if (llave) {
+      ctx.beginPath();
+      ctx.arc(0, 0, 19, 0, Math.PI * 2);
+      ctx.fillStyle = "#10171c";
+      ctx.fill();
+      ctx.strokeStyle = color;
+      ctx.stroke();
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.arc(-9, 2, 6, 0, Math.PI * 2);
+      ctx.fill();
+      rect(-11, 0, 4, 4, "#10171c");
+      rect(-11, -11, 4, 10, color);
+      rect(-9, -10, 5, 3, color);
+    } else {
+      rect(-19, -11, 38, 28, "#10171c");
+      rect(-16, -8, 32, 22, color);
+      rect(-12, -22, 24, 14, "#10171c");
+      rect(-9, -19, 18, 11, color);
+      rect(-5, -15, 10, 7, "#10171c");
+      ctx.fillStyle = "#10171c";
+    }
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.font = "bold 21px monospace";
+    ctx.fillText(letra, llave ? 6 : 0, llave ? 1 : 4);
+    ctx.restore();
+  }
+  const visibles = $("keys").checked;
+  nivel.puertas.forEach((g, i) => {
+    const color = tono(g, i);
+    marca(g.p, color, i + 1, false);
+    if (visibles) marca(g.llave, color, i + 1, true);
+  });
+  if (nivel.tesoro && $("loot").checked) {
+    const [x, y] = pos(nivel.tesoro.p);
+    rect(x - 15, y - 12, 30, 4, "#ffb3ec");
+    rect(x - 10, y - 19, 20, 7, "#ffb3ec");
+    rect(x - 6, y - 16, 12, 4, "#41182c");
+    rect(x - 5, y - 4, 10, 10, "#ffb3ec");
+    if (visibles) marca(nivel.tesoro.llave, "#ffb3ec", "T", true);
+  }
+  $("leyAbierta").hidden = !nivel.normales.length;
+  $("leyLlave").hidden = !nivel.puertas.length || !visibles;
+  $("leyPuerta").hidden = !nivel.puertas.length;
+  $("leyTesoro").hidden = !nivel.tesoro || !$("loot").checked;
   for (const p of [entrada, salida]) {
     const [x, y] = pos(p),
       entrar = p === entrada;
@@ -221,7 +310,14 @@ function dibujar() {
         ctx.fill();
       } else poligono(x, y, [0, -r - 3, r + 3, 0, 0, r + 3, -r - 3, 0], c);
     }
-    rect(x - 4, y - 4, 8, 8, color);
+    if (!entrar && nivel.puertas.at(-1)?.jefe) {
+      poligono(
+        x,
+        y,
+        [-8, -5, -4, -1, 0, -7, 4, -1, 8, -5, 6, 5, -6, 5],
+        "#ffcd55",
+      );
+    } else rect(x - 4, y - 4, 8, 8, color);
   }
 }
 function ajustar() {
@@ -255,6 +351,8 @@ for (const btn of document.querySelectorAll("[data-tipo]"))
       .forEach((b) => b.setAttribute("aria-pressed", String(b === btn)));
     actualizar();
   };
+$("gates").onchange = $("boss").onchange = actualizar;
+$("count").oninput = actualizar;
 $("seed").oninput = $("size").onchange = $("density").oninput = actualizar;
 $("seed").onblur = () => {
   $("seed").value = $("seed").value.trim() || "0";
@@ -263,7 +361,7 @@ $("seed").onkeydown = (e) => {
   if (e.key === "Enter") $("seed").blur();
 };
 $("go").onclick = $("random").onclick = nuevo;
-for (const k of ["loot", "route", "grid"]) $(k).onchange = dibujar;
+for (const k of ["loot", "route", "grid", "keys"]) $(k).onchange = dibujar;
 $("png").onclick = () => {
   const link = document.createElement("a");
   link.download =
@@ -271,6 +369,8 @@ $("png").onclick = () => {
     tipo +
     "-" +
     ($("seed").value.trim() || "0").replace(/[^\w-]/g, "_") +
+    "-p" +
+    nivel.puertas.length +
     ".png";
   link.href = canvas.toDataURL();
   link.click();

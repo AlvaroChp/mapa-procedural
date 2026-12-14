@@ -101,10 +101,31 @@
           >Densidad <output id="valor">Media</output></label
         >
         <input id="density" type="range" min="1" max="5" value="3" />
+        <div class="cerraduras">
+          <label
+            >Puertas<input type="checkbox" role="switch" id="gates" checked
+          /></label>
+          <div id="opciones">
+            <label for="count"
+              >Puertas cerradas <output id="cuantas">3</output></label
+            >
+            <input id="count" type="range" min="0" max="5" value="3" />
+            <label id="jefeFila"
+              >Puerta final del jefe<input
+                type="checkbox"
+                role="switch"
+                id="boss"
+                checked
+            /></label>
+          </div>
+        </div>
         <button id="go">Nuevo mapa</button>
         <p class="hint">Genera otra semilla con los mismos ajustes.</p>
         <div class="capas">
           <h3>Capas del mapa</h3>
+          <label
+            >Llaves<input id="keys" type="checkbox" role="switch" checked
+          /></label>
           <label
             >Ruta más corta<input id="route" type="checkbox" role="switch"
           /></label>
@@ -143,7 +164,24 @@
           ><span><i class="salida"></i><span id="destino">Salida</span></span
           ><span id="leyCofre"><i class="cofre"></i>Cofre</span
           ><span id="leyRuta" hidden>┄ Ruta</span
+          ><span id="leyAbierta">▏▕ Paso libre</span
+          ><span id="leyPuerta"
+            ><svg viewBox="0 0 24 24">
+              <rect x="4" y="10" width="16" height="11" rx="2" />
+              <path d="M8 10V7a4 4 0 1 1 8 0v3M12 14v3" /></svg
+            >Puerta</span
+          ><span id="leyLlave"
+            ><svg viewBox="0 0 24 24">
+              <circle cx="7" cy="8" r="5" />
+              <path d="M11 11l10 10m-3-3 3-3m-6 0 3-3" /></svg
+            >Llave</span
+          ><span id="leyTesoro">T · Cofre especial</span
           ><span class="ok">✓ Conectado</span>
+        </div>
+        <div id="orden">
+          <h3>Orden de apertura</h3>
+          <div id="pares"></div>
+          <p id="infoRuta"></p>
         </div>
         <div class="datos" aria-live="polite">
           <div>Dimensiones<b id="dim"></b></div>
