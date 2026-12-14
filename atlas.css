@@ -642,6 +642,3 @@ input:disabled {
     flex-direction: column;
   }
 }
-
-#go {grid-column:1/-1;width:100%;margin-top:20px;background:var(--gold);color:#201b12;font-weight:700;min-height:46px}
-.hint{grid-column:1/-1;font-size:12px;text-align:center;color:var(--muted);margin:8px 0}

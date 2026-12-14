@@ -27,7 +27,9 @@ function tono(g, i) {
     ? "#ffcd55"
     : ["#77caff", "#b99bff", "#95ec9b", "#ff9761", "#f5edad"][i];
 }
-function actualizar() {
+let pendiente = null;
+let semillaVisible;
+function ajustes() {
   const ancho = Number($("size").value),
     densidad = Number($("density").value);
   const semilla = $("seed").value.trim() || "0";
@@ -39,6 +41,18 @@ function actualizar() {
   $("valor").textContent = ["Muy baja", "Baja", "Media", "Alta", "Muy alta"][
     densidad - 1
   ];
+  return { ancho, densidad, semilla, cierres };
+}
+function programar() {
+  ajustes();
+  clearTimeout(pendiente);
+  pendiente = setTimeout(actualizar, 150);
+}
+function actualizar() {
+  clearTimeout(pendiente);
+  pendiente = null;
+  const { ancho, densidad, semilla, cierres } = ajustes();
+  semillaVisible = semilla;
   nivel = generar({
     tipo,
     semilla,
@@ -91,7 +105,7 @@ function dibujar() {
     H = h * t;
   canvas.width = W;
   canvas.height = H;
-  const rand = azarDe("textura" + ($("seed").value.trim() || "0")),
+  const rand = azarDe("textura" + semillaVisible),
     elegir = (a) => a[Math.floor(rand() * a.length)];
   const rect = (x, y, l, a, c) => {
     ctx.fillStyle = c;
@@ -349,26 +363,27 @@ for (const btn of document.querySelectorAll("[data-tipo]"))
     document
       .querySelectorAll("[data-tipo]")
       .forEach((b) => b.setAttribute("aria-pressed", String(b === btn)));
-    actualizar();
+    programar();
   };
-$("gates").onchange = $("boss").onchange = actualizar;
-$("count").oninput = actualizar;
-$("seed").oninput = $("size").onchange = $("density").oninput = actualizar;
+$("gates").onchange = $("boss").onchange = programar;
+$("count").oninput = programar;
+$("seed").oninput = $("size").onchange = $("density").oninput = programar;
 $("seed").onblur = () => {
   $("seed").value = $("seed").value.trim() || "0";
 };
 $("seed").onkeydown = (e) => {
   if (e.key === "Enter") $("seed").blur();
 };
-$("go").onclick = $("random").onclick = nuevo;
+$("random").onclick = nuevo;
 for (const k of ["loot", "route", "grid", "keys"]) $(k).onchange = dibujar;
 $("png").onclick = () => {
+  if (pendiente !== null) actualizar();
   const link = document.createElement("a");
   link.download =
     "uralia-" +
     tipo +
     "-" +
-    ($("seed").value.trim() || "0").replace(/[^\w-]/g, "_") +
+    semillaVisible.replace(/[^\w-]/g, "_") +
     "-p" +
     nivel.puertas.length +
     ".png";
