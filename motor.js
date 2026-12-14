@@ -13,8 +13,8 @@ function azarDe(texto) {
 function generar({ tipo, semilla, ancho, densidad }) {
   const w = ancho,
     h = Math.round(w * 0.65),
-    n = w * h;
-
+    n = w * h,
+    mitad = Math.floor(w / 2);
   const azar = azarDe(semilla + "|" + tipo + "|" + w + "|" + densidad);
   const entero = (a, b) => a + Math.floor(azar() * (b - a + 1));
   const mapa = new Uint8Array(n),
@@ -72,9 +72,8 @@ function generar({ tipo, semilla, ancho, densidad }) {
     salas.push(centro);
     return centro;
   }
-  if (tipo !== "mazmorra") throw Error("Terreno no disponible");
-  {
-    dividir(1, 1, w - 2, h - 2);
+  if (tipo !== "cueva") {
+    dividir(1, 1, tipo === "hibrido" ? mitad - 1 : w - 2, h - 2);
     for (const a of salas)
       if (azar() < 0.29) {
         const dist = (b) => Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]);
@@ -100,11 +99,86 @@ function generar({ tipo, semilla, ancho, densidad }) {
     }
     return { cola, padre, fin: cola.at(-1) };
   }
-  const inicio = buscar(mapa.findIndex(Boolean)).fin;
-  const { padre, cola, fin } = buscar(inicio);
+  if (tipo !== "mazmorra") {
+    const izq = tipo === "hibrido" ? mitad + 1 : 2;
+    const recorrer = (fn) => {
+      for (let y = 2; y < h - 2; y++)
+        for (let x = izq; x < w - 2; x++) fn(x, y, id(x, y));
+    };
+    recorrer(
+      (x, y, p) => (mapa[p] = azar() < 0.484 + densidad * 0.009 ? 2 : 0),
+    );
+    for (let turno = 0; turno < 4; turno++) {
+      const antes = mapa.slice();
+      recorrer((x, y, p) => {
+        let vecinos = 0;
+        for (let j = -1; j <= 1; j++)
+          for (let i = -1; i <= 1; i++)
+            if (antes[p + j * w + i] === 2) vecinos++;
+        mapa[p] = vecinos >= 5 ? 2 : 0;
+      });
+    }
+    const visto = new Uint8Array(n),
+      grupos = [];
+    recorrer((x, y, p) => {
+      if (!mapa[p] || visto[p]) return;
+      const grupo = buscar(p, visto).cola;
+      if (grupo.length < 12) grupo.forEach((q) => (mapa[q] = 0));
+      else grupos.push(grupo);
+    });
+    if (!grupos.length) {
+      const centro = id(Math.floor((izq + w) / 2), h >> 1);
+      for (let j = -3; j <= 3; j++)
+        for (let i = -3; i <= 3; i++) mapa[centro + j * w + i] = 2;
+      grupos.push(buscar(centro).cola);
+    }
+    // Une cada isla al suelo accesible más cercano, con túneles de roca.
+    grupos.sort((a, b) => b.length - a.length);
+    const unidos =
+      tipo === "hibrido" ? buscar(mapa.indexOf(1)).cola : grupos.shift();
+    for (const g of grupos) {
+      let min = Infinity,
+        desde,
+        hasta;
+      for (const p of g)
+        for (const q of unidos) {
+          const d =
+            ((p % w) - (q % w)) ** 2 +
+            (Math.floor(p / w) - Math.floor(q / w)) ** 2;
+          if (d < min) {
+            min = d;
+            desde = p;
+            hasta = q;
+          }
+        }
+      let x = desde % w,
+        y = Math.floor(desde / w);
+      const tx = hasta % w,
+        ty = Math.floor(hasta / w);
+      while (x !== tx || y !== ty) {
+        if (azar() < Math.abs(tx - x) / (Math.abs(tx - x) + Math.abs(ty - y)))
+          x += Math.sign(tx - x);
+        else y += Math.sign(ty - y);
+        if (!mapa[id(x, y)]) pinta(x, y, x < izq ? 1 : 2);
+        if (x >= izq && azar() < 0.7) pinta(x, y + 1, 2);
+      }
+      unidos.push(...g);
+    }
+  }
+  // En un híbrido los extremos deben estar en terrenos distintos.
+  const primero = buscar(mapa.findIndex(Boolean));
+  const inicio =
+    tipo === "hibrido"
+      ? buscar(primero.cola.findLast((p) => mapa[p] === 2)).cola.findLast(
+          (p) => mapa[p] === 1,
+        )
+      : primero.fin;
+  const { padre, cola } = buscar(inicio);
+  const fin =
+    tipo === "hibrido" ? cola.findLast((p) => mapa[p] === 2) : cola.at(-1);
   const ruta = [fin];
   while (ruta.at(-1) !== inicio) ruta.push(padre[ruta.at(-1)]);
-  if (fin % w > inicio % w) ruta.reverse();
+  if (tipo === "hibrido" || fin % w > inicio % w) ruta.reverse();
   if (cola.length !== mapa.reduce((s, v) => s + !!v, 0))
     throw Error("Mapa desconectado");
   const entrada = ruta[0],
